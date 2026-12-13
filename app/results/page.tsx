@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { clearResults, getResults } from "@/lib/storage";
-import type { PhotoResult } from "@/lib/types";
+import { isGroupPhoto, type PhotoResult } from "@/lib/types";
 
 const GOAL_SHARE = 0.8;
 const GOAL_PHOTOS = 50;
@@ -45,6 +45,9 @@ export default function ResultsPage() {
   );
   const share = totals.found > 0 ? totals.keptUnedited / totals.found : null;
   const photos = results.length;
+  const groupPhotos = results.filter(isGroupPhoto).length;
+  const described = results.filter((r) => r.pickedRightFirstTry === true || r.pickedRightFirstTry === false);
+  const rightFirstTry = described.filter((r) => r.pickedRightFirstTry === true).length;
   const met = share !== null && share >= GOAL_SHARE;
 
   function reset() {
@@ -100,6 +103,22 @@ export default function ResultsPage() {
         />
       </div>
 
+      <h3>Group photos</h3>
+      <p className="small muted">
+        Photos with 2 or more people, and how often the AI picked the person you described on the first try.
+      </p>
+      <div className="stats">
+        <Stat value={groupPhotos} label="Group photos tested" />
+        <Stat
+          value={described.length > 0 ? pct(rightFirstTry / described.length) : "—"}
+          label={
+            described.length > 0
+              ? `Right person on the first try (${rightFirstTry} of ${described.length})`
+              : "Right person on the first try (describe someone to measure this)"
+          }
+        />
+      </div>
+
       {photos === 0 ? (
         <div className="stack">
           <p className="muted">No photos tested yet. Each photo you save adds a row here.</p>
@@ -122,6 +141,7 @@ export default function ResultsPage() {
                   <th>Added</th>
                   <th>Matches</th>
                   <th>Missed dup.</th>
+                  <th>People</th>
                   <th>Score</th>
                 </tr>
               </thead>
@@ -138,6 +158,13 @@ export default function ResultsPage() {
                       {r.matchesConfirmed ?? 0}/{r.matchesSuggested ?? 0}
                     </td>
                     <td>{r.duplicatesMissed ?? 0}</td>
+                    <td>
+                      {isGroupPhoto(r)
+                        ? `${r.peopleAnalyzed ? r.peopleAnalyzed : "all"} of ${r.peopleFound}${
+                            r.pickedRightFirstTry === true ? " ✓" : r.pickedRightFirstTry === false ? " ✗" : ""
+                          }`
+                        : "—"}
+                    </td>
                     <td>{r.found > 0 ? pct(r.keptUnedited / r.found) : "—"}</td>
                   </tr>
                 ))}

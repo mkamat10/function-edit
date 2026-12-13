@@ -1,5 +1,11 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
+import {
+  PIXEL_BOX_SCHEMA,
+  askAboutPhoto,
+  errorResponse,
+  pixelBoxToFractions,
+  readPhotoRequest,
+} from "@/lib/claude";
 import {
   CATEGORIES,
   JEWELRY_SUBCATEGORIES,
@@ -9,12 +15,10 @@ import {
   type FoundPiece,
 } from "@/lib/types";
 
-// Runs only on the server. ANTHROPIC_API_KEY is read here and never sent to the browser.
+// Runs only on the server, so the API key never reaches the browser.
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-const MODEL = "claude-sonnet-5-5";
-const MAX_BASE64_LENGTH = 4_000_000; // ~3 MB of JPEG, well above a 1600px photo
 const MAX_CLOSET_PIECES = 300; // keeps the prompt short; the most recent pieces come first
 
 // The schema asks for pixel coordinates: Claude locates boxes more accurately in
@@ -32,17 +36,7 @@ const OUTPUT_SCHEMA = {
           subcategory: { type: "string", enum: [...JEWELRY_SUBCATEGORIES, "none"] },
           colors: { type: "array", items: { type: "string" } },
           work: { type: "string" },
-          box: {
-            type: "object",
-            properties: {
-              x1: { type: "number" },
-              y1: { type: "number" },
-              x2: { type: "number" },
-              y2: { type: "number" },
-            },
-            required: ["x1", "y1", "x2", "y2"],
-            additionalProperties: false,
-          },
+          box: PIXEL_BOX_SCHEMA,
           match_id: { type: "string" },
           match_reason: { type: "string" },
         },
@@ -55,8 +49,9 @@ const OUTPUT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-function buildPrompt(width: number, height: number, closetList: string): string {
+function buildPrompt(width: number, height: number, closetList: string, personNote: string): string {
   return `This is a photo from an Indian wedding or celebration. List every clothing piece and accessory you can see, so a guest can catalogue the outfits.
+${personNote}
 
 Rules:
 - Ignore faces, bodies, hair and the people themselves. Describe only what they wear or carry.
@@ -76,6 +71,18 @@ For each piece give:
 If you can see no clothing or accessories, return an empty list.
 
 ${closetList}`;
+}
+
+/** Extra instructions when the photo is a crop around one person from a group photo. */
+function describePersonFocus(person: unknown): string {
+  if (!person || typeof person !== "object") return "";
+  const p = person as Record<string, unknown>;
+  const describe = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 200) : "");
+  const label = describe(p.label);
+  const userText = describe(p.description);
+  return `
+This image is cropped from a group photo around one person${label ? ` (${label})` : ""}. List only the pieces worn or carried by that person, who fills most of the crop. Ignore pieces belonging to other people who are partly visible, especially at the edges.${userText ? ` The guest described the person they want as: "${userText}".` : ""}
+`;
 }
 
 /** Describes the guest's closet for the prompt, with short refs (c1, c2...) in place of ids. */
@@ -125,10 +132,6 @@ function readCloset(raw: unknown): ClosetSummary[] {
   return out;
 }
 
-function clamp01(n: number): number {
-  return Math.min(1, Math.max(0, n));
-}
-
 /** Validates Claude's output and converts pixel boxes to fractions. Returns null if unusable. */
 function normalizePieces(
   raw: unknown,
@@ -143,16 +146,8 @@ function normalizePieces(
     const p = item as Record<string, unknown>;
     const name = typeof p.name === "string" ? p.name.trim() : "";
     if (!name) continue;
-    const b = (p.box ?? {}) as Record<string, unknown>;
-    const nums = [b.x1, b.y1, b.x2, b.y2].map((v) => (typeof v === "number" && Number.isFinite(v) ? v : NaN));
-    if (nums.some(Number.isNaN)) continue;
-    const [x1, y1, x2, y2] = nums;
-    const box = {
-      x1: clamp01(Math.min(x1, x2) / width),
-      y1: clamp01(Math.min(y1, y2) / height),
-      x2: clamp01(Math.max(x1, x2) / width),
-      y2: clamp01(Math.max(y1, y2) / height),
-    };
+    const box = pixelBoxToFractions(p.box, width, height);
+    if (!box) continue;
     const category = isCategory(p.category) ? p.category : "other";
     // Match refs are "c1", "c2"... pointing into the closet list we sent.
     const ref = typeof p.match_id === "string" ? /^c(\d+)$/i.exec(p.match_id.trim()) : null;
@@ -173,100 +168,21 @@ function normalizePieces(
   return pieces;
 }
 
-function fail(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
-}
-
 export async function POST(request: Request) {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return fail("The app isn't set up yet: the server has no Anthropic API key.", 500);
-  }
-
-  let body: { image?: unknown; width?: unknown; height?: unknown; closet?: unknown };
   try {
-    body = await request.json();
-  } catch {
-    return fail("We couldn't read that photo. Please try again.", 400);
-  }
-  const { image, width, height } = body;
-  if (
-    typeof image !== "string" ||
-    image.length === 0 ||
-    image.length > MAX_BASE64_LENGTH ||
-    typeof width !== "number" ||
-    typeof height !== "number" ||
-    width <= 0 ||
-    height <= 0
-  ) {
-    return fail("That photo didn't come through properly. Please try again.", 400);
-  }
-
-  const closet = readCloset(body.closet);
-  const client = new Anthropic();
-
-  try {
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      // If a safety check declines the request, the API retries it on a fallback model.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: {
-        effort: "high",
-        format: { type: "json_schema", schema: OUTPUT_SCHEMA },
-      },
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-            { type: "text", text: buildPrompt(width, height, describeCloset(closet)) },
-          ],
-        },
-      ],
-    });
-
-    if (response.stop_reason === "refusal") {
-      return fail("The AI wouldn't look at this photo. Try a different one.", 422);
-    }
-    if (response.stop_reason === "max_tokens") {
-      return fail("This photo has more pieces than the AI could list in one go. Please try again.", 502);
-    }
-
-    const text = response.content
-      .map((block) => (block.type === "text" ? block.text : ""))
-      .join("")
-      .trim();
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      return fail("The AI's answer came back garbled. Please try again.", 502);
-    }
-
-    const pieces = normalizePieces(parsed, width, height, closet);
+    const body = await readPhotoRequest(request);
+    const closet = readCloset(body.closet);
+    const prompt = buildPrompt(body.width, body.height, describeCloset(closet), describePersonFocus(body.person));
+    const parsed = await askAboutPhoto(body, prompt, OUTPUT_SCHEMA, "high");
+    const pieces = normalizePieces(parsed, body.width, body.height, closet);
     if (!pieces) {
-      return fail("The AI's answer came back in an unexpected shape. Please try again.", 502);
+      return NextResponse.json(
+        { error: "The AI's answer came back in an unexpected shape. Please try again." },
+        { status: 502 },
+      );
     }
     return NextResponse.json({ pieces });
   } catch (error) {
-    console.error("extract failed", error);
-    if (error instanceof Anthropic.AuthenticationError) {
-      return fail("The server's Anthropic API key isn't working. Check it in your Vercel settings.", 500);
-    }
-    if (error instanceof Anthropic.RateLimitError) {
-      return fail("The AI is busy right now. Wait a moment and try again.", 429);
-    }
-    if (error instanceof Anthropic.BadRequestError) {
-      return fail("The AI couldn't read this photo. Try a different one.", 400);
-    }
-    if (error instanceof Anthropic.APIConnectionError) {
-      return fail("We couldn't reach the AI. Check your connection and try again.", 503);
-    }
-    if (error instanceof Anthropic.APIError) {
-      return fail("The AI had a hiccup. Please try again.", 502);
-    }
-    return fail("Something went wrong. Please try again.", 500);
+    return errorResponse(error);
   }
 }

@@ -5,12 +5,15 @@ A mobile-first test app for wedding guests. The question it answers: **can AI re
 ## How it works
 
 1. **Add from a photo.** On an iPhone, the button opens the camera or photo library. The browser shrinks the photo so its long edge is at most 1600 px (JPEG), to keep costs low.
-2. **AI finds the pieces.** The photo goes to one server route, `app/api/extract/route.ts`, which calls the Anthropic API with the model `claude-sonnet-5-5`. Claude is told to ignore faces and people and list every visible piece, including dupattas and jewelry. The browser also sends a short list of what's already in your closet (id, name, category, subcategory, colors, work; the 300 most recent pieces). It returns JSON only (enforced with structured outputs): each piece has `name`, `category` (outfit, jewelry, bag, shoes, other), a jewelry `subcategory` (necklace, earrings, rings, bracelets and bangles, watches, headpiece, other), `colors`, `work`, a `box`, and a `match_id` plus short reason when it is very likely a piece already in your closet. The route sends closet pieces to Claude as short refs (c1, c2...) and maps them back to real ids, dropping any match that doesn't point at a real piece. Claude gives the box in pixels, which it locates more accurately than fractions. The route checks the JSON and converts the box to fractions (x1, y1, x2, y2 of the photo's width and height) before sending it to the browser.
-3. **Check the pieces.** The photo shows a large numbered dot at the center of each piece; dots that would overlap are nudged apart. The checklist below is numbered to match. Tap a dot to highlight its row; tap a row (or its number) to outline its piece on the photo. Each row has a checkbox (ticked by default), editable name and category, and a jewelry type for jewelry. "Add a missed piece" adds a row for anything the AI missed.
+2. **AI finds the people.** The photo goes to `app/api/people/route.ts`, which asks Claude how many people are in it and for a box around each, ordered left to right. With one person (or none), the app goes straight to step 3 with the whole photo.
+   - **Group photos (2 or more people):** the app shows each person outlined and numbered and asks "Whose look should I save?". Tap one or more people, on the photo or in the list. Or type a description such as "the person second from the right" or "the woman in the pink saree": the app draws the numbered outlines onto the photo and asks Claude which person you mean, then selects them so you can check before going on. "Use the whole photo instead" is there for when the AI missed someone.
+   - **Each chosen person is analyzed on their own.** The app crops that person (plus a small margin) out of the original, full-resolution photo, so small details like jewelry keep as many pixels as possible, and sends only the crop. Piece boxes come back relative to the crop and are moved back onto the full photo. With several people, the crops are analyzed in parallel and the checklist is grouped by person.
+3. **AI finds the pieces.** The photo (or each person's crop) goes to `app/api/extract/route.ts`, which calls the Anthropic API with the model `claude-sonnet-5-5`. Claude is told to ignore faces and people and list every visible piece, including dupattas and jewelry. The browser also sends a short list of what's already in your closet (id, name, category, subcategory, colors, work; the 300 most recent pieces). It returns JSON only (enforced with structured outputs): each piece has `name`, `category` (outfit, jewelry, bag, shoes, other), a jewelry `subcategory` (necklace, earrings, rings, bracelets and bangles, watches, headpiece, other), `colors`, `work`, a `box`, and a `match_id` plus short reason when it is very likely a piece already in your closet. The route sends closet pieces to Claude as short refs (c1, c2...) and maps them back to real ids, dropping any match that doesn't point at a real piece. Claude gives the box in pixels, which it locates more accurately than fractions. The route checks the JSON and converts the box to fractions (x1, y1, x2, y2 of the photo's width and height) before sending it to the browser.
+4. **Check the pieces.** The photo shows a large numbered dot at the center of each piece; dots that would overlap are nudged apart. The checklist below is numbered to match. Tap a dot to highlight its row; tap a row (or its number) to outline its piece on the photo. Each row has a checkbox (ticked by default), editable name and category, and a jewelry type for jewelry. "Add a missed piece" adds a row for anything the AI missed.
    - **Already in your closet.** When the AI suggests a match, the row shows "Already in your closet: [name]" with the reason and two buttons. **Same piece** adds no duplicate and records that you wore it again; **It's different** adds it as new. You must answer every suggested match before saving.
    - **This is already in my closet.** On any new piece, this lets you pick the closet piece it is, for duplicates the AI missed.
-4. **Save to closet.** Ticked pieces are saved with a small thumbnail cropped from the photo. Everything is kept in the browser's `localStorage`. Nothing is stored on a server.
-5. **Closet.** A grid of saved pieces, with filters for All, Outfits, Jewelry, Bags and Shoes. Choosing Jewelry shows a second row: Necklaces, Earrings, Rings, Bracelets & bangles, Watches, Headpieces, Other. Pieces worn more than once show "Worn N times".
+5. **Save to closet.** Ticked pieces are saved with a small thumbnail cropped from the photo. Everything is kept in the browser's `localStorage`. Nothing is stored on a server.
+6. **Closet.** A grid of saved pieces, with filters for All, Outfits, Jewelry, Bags and Shoes. Choosing Jewelry shows a second row: Necklaces, Earrings, Rings, Bracelets & bangles, Watches, Headpieces, Other. Pieces worn more than once show "Worn N times".
 
 If the AI call fails or returns bad JSON, the app shows a friendly message with **Try again**, which resends the same photo.
 
@@ -28,6 +31,8 @@ Each time you save a photo, the app records:
 | Matches suggested | AI pieces it said were already in your closet |
 | Matches confirmed | Suggested matches you marked "Same piece" |
 | Duplicates missed | AI pieces with no correct match that you linked by hand |
+| Group photo | 2 or more people found; also records how many were analyzed |
+| Right person on first try | When you describe a person: whether the AI's first pick was kept unchanged. It counts as a miss if it picked nobody, if you tapped to change the selection afterwards, described again, or switched to the whole photo. Photos where you only tapped aren't counted. |
 
 A piece recorded as worn again (confirmed or linked by hand) counts as kept without edits, since its name and category come from the closet piece; how well the AI spots duplicates is measured by the three match counts instead.
 
@@ -41,7 +46,9 @@ Results and closet live in one browser on one device. Clearing Safari's website 
 app/page.tsx               Add photo → review checklist → save
 app/closet/page.tsx        Closet grid and filters
 app/results/page.tsx       Test results
-app/api/extract/route.ts   Server route that calls Claude (holds the API key)
+app/api/people/route.ts    Server route: finds people, and picks one from a description
+app/api/extract/route.ts   Server route: finds the pieces in a photo or crop
+lib/claude.ts              Shared server code that calls Claude (holds the API key)
 lib/image.ts               In-browser resize and thumbnail crop
 lib/dots.ts                Places the numbered dots and nudges overlapping ones apart
 lib/storage.ts             localStorage helpers
@@ -75,4 +82,4 @@ If you add or change the key after deploying, redeploy (Deployments → ⋯ → 
 
 ## Cost
 
-Each photo is one Claude Sonnet 5.5 request: roughly 2,500 image tokens plus the response and the model's reasoning. Expect around 1 to 3 cents per photo, so a 50-photo test costs about a dollar or two.
+Each photo is one request to find the people plus one to find the pieces, and one more for each extra person you analyze (and one per description you type). Each request is roughly 2,500 image tokens plus the response and the model's reasoning. Expect around 2 to 5 cents for a one-person photo and a few cents more per extra person, so a 50-photo test costs a few dollars.

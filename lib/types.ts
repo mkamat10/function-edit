@@ -50,6 +50,13 @@ export interface Box {
   y2: number;
 }
 
+/** A person found in a photo. */
+export interface Person {
+  /** Short outfit description to tell people apart, e.g. "woman in pink lehenga". */
+  label: string;
+  box: Box;
+}
+
 /** A piece as the API route returns it. */
 export interface FoundPiece {
   name: string;
@@ -104,6 +111,16 @@ export interface PhotoResult {
   matchesSuggested?: number;
   matchesConfirmed?: number;
   duplicatesMissed?: number;
+  /** People the AI found in the photo. Missing on older records. */
+  peopleFound?: number;
+  /** People whose looks were analyzed; 0 means the whole photo was. */
+  peopleAnalyzed?: number;
+  /** For a group photo where you described a person: did the AI's first pick stick? Null if you only tapped. */
+  pickedRightFirstTry?: boolean | null;
+}
+
+export function isGroupPhoto(r: PhotoResult): boolean {
+  return (r.peopleFound ?? 0) >= 2;
 }
 
 export function isCategory(value: unknown): value is Category {
