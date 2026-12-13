@@ -9,6 +9,39 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   other: "Other",
 };
 
+export const JEWELRY_SUBCATEGORIES = [
+  "necklace",
+  "earrings",
+  "rings",
+  "bracelets_bangles",
+  "watches",
+  "headpiece",
+  "other",
+] as const;
+export type JewelrySubcategory = (typeof JEWELRY_SUBCATEGORIES)[number];
+
+/** Labels for one piece (checklist). */
+export const SUBCATEGORY_LABELS: Record<JewelrySubcategory, string> = {
+  necklace: "Necklace",
+  earrings: "Earrings",
+  rings: "Ring",
+  bracelets_bangles: "Bracelet or bangles",
+  watches: "Watch",
+  headpiece: "Headpiece (maang tikka, matha patti)",
+  other: "Other jewelry",
+};
+
+/** Labels for a group of pieces (closet filters). */
+export const SUBCATEGORY_FILTER_LABELS: Record<JewelrySubcategory, string> = {
+  necklace: "Necklaces",
+  earrings: "Earrings",
+  rings: "Rings",
+  bracelets_bangles: "Bracelets & bangles",
+  watches: "Watches",
+  headpiece: "Headpieces",
+  other: "Other",
+};
+
 /** Box corners as fractions (0 to 1) of the photo's width and height. */
 export interface Box {
   x1: number;
@@ -21,9 +54,24 @@ export interface Box {
 export interface FoundPiece {
   name: string;
   category: Category;
+  /** Set for jewelry only. */
+  subcategory: JewelrySubcategory | null;
   colors: string[];
   work: string;
   box: Box;
+  /** Id of a closet piece the AI thinks this is, or null. */
+  matchId: string | null;
+  matchReason: string | null;
+}
+
+/** What the browser sends the API route about each closet piece. */
+export interface ClosetSummary {
+  id: string;
+  name: string;
+  category: Category;
+  subcategory: JewelrySubcategory | null;
+  colors: string[];
+  work: string;
 }
 
 /** A piece saved in the closet. */
@@ -31,6 +79,8 @@ export interface ClosetPiece {
   id: string;
   name: string;
   category: Category;
+  /** Jewelry only. Missing on pieces saved before subcategories existed. */
+  subcategory?: JewelrySubcategory | null;
   colors: string[];
   work: string;
   /** Small JPEG data URL cropped from the photo. */
@@ -38,9 +88,11 @@ export interface ClosetPiece {
   /** True when the user added it by hand because the AI missed it. */
   addedByHand: boolean;
   savedAt: string;
+  /** Every time it was seen in a photo, first one included. Missing on older pieces. */
+  wornOn?: string[];
 }
 
-/** Accuracy numbers for one photo. */
+/** Accuracy numbers for one photo. Match fields are missing on older records. */
 export interface PhotoResult {
   id: string;
   savedAt: string;
@@ -49,8 +101,19 @@ export interface PhotoResult {
   edited: number;
   unticked: number;
   addedByHand: number;
+  matchesSuggested?: number;
+  matchesConfirmed?: number;
+  duplicatesMissed?: number;
 }
 
 export function isCategory(value: unknown): value is Category {
   return typeof value === "string" && (CATEGORIES as readonly string[]).includes(value);
+}
+
+export function isJewelrySubcategory(value: unknown): value is JewelrySubcategory {
+  return typeof value === "string" && (JEWELRY_SUBCATEGORIES as readonly string[]).includes(value);
+}
+
+export function timesWorn(piece: ClosetPiece): number {
+  return piece.wornOn?.length || 1;
 }

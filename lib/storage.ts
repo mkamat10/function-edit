@@ -22,13 +22,23 @@ export const getCloset = () => read<ClosetPiece>(CLOSET_KEY);
 export const getResults = () => read<PhotoResult>(RESULTS_KEY);
 
 /**
- * Saves new closet pieces and the photo's accuracy record together.
+ * Saves a reviewed photo in one go: new closet pieces, a re-wear on each closet
+ * piece the photo shows again, and the photo's accuracy record.
  * Throws if the browser's storage is full.
  */
-export function saveSession(pieces: ClosetPiece[], result: PhotoResult): void {
+export function saveSession(
+  newPieces: ClosetPiece[],
+  wornAgainIds: string[],
+  wornOn: string,
+  result: PhotoResult,
+): void {
   const closet = getCloset();
   const results = getResults();
-  write(CLOSET_KEY, [...pieces, ...closet]);
+  const again = new Set(wornAgainIds);
+  const updated = closet.map((p) =>
+    again.has(p.id) ? { ...p, wornOn: [...(p.wornOn ?? [p.savedAt]), wornOn] } : p,
+  );
+  write(CLOSET_KEY, [...newPieces, ...updated]);
   try {
     write(RESULTS_KEY, [...results, result]);
   } catch (err) {

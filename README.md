@@ -5,10 +5,12 @@ A mobile-first test app for wedding guests. The question it answers: **can AI re
 ## How it works
 
 1. **Add from a photo.** On an iPhone, the button opens the camera or photo library. The browser shrinks the photo so its long edge is at most 1600 px (JPEG), to keep costs low.
-2. **AI finds the pieces.** The photo goes to one server route, `app/api/extract/route.ts`, which calls the Anthropic API with the model `claude-sonnet-5-5`. Claude is told to ignore faces and people and list every visible piece, including dupattas and jewelry. It returns JSON only (enforced with structured outputs): each piece has `name`, `category` (outfit, jewelry, bag, shoes, other), `colors`, `work` and a `box`. Claude gives the box in pixels, which it locates more accurately than fractions. The route checks the JSON and converts the box to fractions (x1, y1, x2, y2 of the photo's width and height) before sending it to the browser.
-3. **Check the pieces.** The photo shows a numbered tag and outline on each piece. Below, a checklist has one row per piece: a checkbox (ticked by default) plus editable name and category. Tap a tag to jump to its row. "Add a missed piece" adds a row for anything the AI missed.
+2. **AI finds the pieces.** The photo goes to one server route, `app/api/extract/route.ts`, which calls the Anthropic API with the model `claude-sonnet-5-5`. Claude is told to ignore faces and people and list every visible piece, including dupattas and jewelry. The browser also sends a short list of what's already in your closet (id, name, category, subcategory, colors, work; the 300 most recent pieces). It returns JSON only (enforced with structured outputs): each piece has `name`, `category` (outfit, jewelry, bag, shoes, other), a jewelry `subcategory` (necklace, earrings, rings, bracelets and bangles, watches, headpiece, other), `colors`, `work`, a `box`, and a `match_id` plus short reason when it is very likely a piece already in your closet. The route sends closet pieces to Claude as short refs (c1, c2...) and maps them back to real ids, dropping any match that doesn't point at a real piece. Claude gives the box in pixels, which it locates more accurately than fractions. The route checks the JSON and converts the box to fractions (x1, y1, x2, y2 of the photo's width and height) before sending it to the browser.
+3. **Check the pieces.** The photo shows a large numbered dot at the center of each piece; dots that would overlap are nudged apart. The checklist below is numbered to match. Tap a dot to highlight its row; tap a row (or its number) to outline its piece on the photo. Each row has a checkbox (ticked by default), editable name and category, and a jewelry type for jewelry. "Add a missed piece" adds a row for anything the AI missed.
+   - **Already in your closet.** When the AI suggests a match, the row shows "Already in your closet: [name]" with the reason and two buttons. **Same piece** adds no duplicate and records that you wore it again; **It's different** adds it as new. You must answer every suggested match before saving.
+   - **This is already in my closet.** On any new piece, this lets you pick the closet piece it is, for duplicates the AI missed.
 4. **Save to closet.** Ticked pieces are saved with a small thumbnail cropped from the photo. Everything is kept in the browser's `localStorage`. Nothing is stored on a server.
-5. **Closet.** A grid of saved pieces, with filters for All, Outfits, Jewelry, Bags and Shoes.
+5. **Closet.** A grid of saved pieces, with filters for All, Outfits, Jewelry, Bags and Shoes. Choosing Jewelry shows a second row: Necklaces, Earrings, Rings, Bracelets & bangles, Watches, Headpieces, Other. Pieces worn more than once show "Worn N times".
 
 If the AI call fails or returns bad JSON, the app shows a friendly message with **Try again**, which resends the same photo.
 
@@ -20,9 +22,14 @@ Each time you save a photo, the app records:
 |---|---|
 | Found | Pieces the AI listed |
 | Kept without edits | Ticked, name and category unchanged |
-| Edited | Ticked, but you changed the name or category |
+| Edited | Ticked, but you changed the name, category or jewelry type |
 | Unticked | AI pieces you unticked (wrong or unwanted) |
 | Added by hand | Pieces the AI missed and you added |
+| Matches suggested | AI pieces it said were already in your closet |
+| Matches confirmed | Suggested matches you marked "Same piece" |
+| Duplicates missed | AI pieces with no correct match that you linked by hand |
+
+A piece recorded as worn again (confirmed or linked by hand) counts as kept without edits, since its name and category come from the closet piece; how well the AI spots duplicates is measured by the three match counts instead.
 
 The **Test results** screen totals these and shows the headline number: **kept without edits ÷ found**. The goal is 80% or more across 50 photos. It also shows the share of real pieces the AI spotted (found ÷ (found + added by hand)), since the headline alone doesn't penalise misses. "Discard this photo" leaves no record; a save always does, even with nothing ticked.
 
@@ -36,6 +43,7 @@ app/closet/page.tsx        Closet grid and filters
 app/results/page.tsx       Test results
 app/api/extract/route.ts   Server route that calls Claude (holds the API key)
 lib/image.ts               In-browser resize and thumbnail crop
+lib/dots.ts                Places the numbered dots and nudges overlapping ones apart
 lib/storage.ts             localStorage helpers
 lib/types.ts               Shared types
 ```

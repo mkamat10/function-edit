@@ -28,8 +28,20 @@ export default function ResultsPage() {
       edited: t.edited + r.edited,
       unticked: t.unticked + r.unticked,
       addedByHand: t.addedByHand + r.addedByHand,
+      matchesSuggested: t.matchesSuggested + (r.matchesSuggested ?? 0),
+      matchesConfirmed: t.matchesConfirmed + (r.matchesConfirmed ?? 0),
+      duplicatesMissed: t.duplicatesMissed + (r.duplicatesMissed ?? 0),
     }),
-    { found: 0, keptUnedited: 0, edited: 0, unticked: 0, addedByHand: 0 },
+    {
+      found: 0,
+      keptUnedited: 0,
+      edited: 0,
+      unticked: 0,
+      addedByHand: 0,
+      matchesSuggested: 0,
+      matchesConfirmed: 0,
+      duplicatesMissed: 0,
+    },
   );
   const share = totals.found > 0 ? totals.keptUnedited / totals.found : null;
   const photos = results.length;
@@ -76,6 +88,18 @@ export default function ResultsPage() {
         />
       </div>
 
+      <h3>Closet matches</h3>
+      <p className="small muted">How well the AI recognises pieces you&apos;ve already saved.</p>
+      <div className="stats">
+        <Stat value={totals.matchesSuggested} label="Matches suggested" />
+        <Stat value={totals.matchesConfirmed} label="Matches you confirmed" />
+        <Stat value={totals.duplicatesMissed} label="Duplicates it missed" />
+        <Stat
+          value={totals.matchesSuggested > 0 ? pct(totals.matchesConfirmed / totals.matchesSuggested) : "—"}
+          label="Suggested matches that were right"
+        />
+      </div>
+
       {photos === 0 ? (
         <div className="stack">
           <p className="muted">No photos tested yet. Each photo you save adds a row here.</p>
@@ -96,6 +120,8 @@ export default function ResultsPage() {
                   <th>Edited</th>
                   <th>Unticked</th>
                   <th>Added</th>
+                  <th>Matches</th>
+                  <th>Missed dup.</th>
                   <th>Score</th>
                 </tr>
               </thead>
@@ -108,6 +134,10 @@ export default function ResultsPage() {
                     <td>{r.edited}</td>
                     <td>{r.unticked}</td>
                     <td>{r.addedByHand}</td>
+                    <td>
+                      {r.matchesConfirmed ?? 0}/{r.matchesSuggested ?? 0}
+                    </td>
+                    <td>{r.duplicatesMissed ?? 0}</td>
                     <td>{r.found > 0 ? pct(r.keptUnedited / r.found) : "—"}</td>
                   </tr>
                 ))}

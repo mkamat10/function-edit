@@ -3,7 +3,16 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getCloset, removeClosetPiece } from "@/lib/storage";
-import { CATEGORY_LABELS, type Category, type ClosetPiece } from "@/lib/types";
+import {
+  CATEGORY_LABELS,
+  JEWELRY_SUBCATEGORIES,
+  SUBCATEGORY_FILTER_LABELS,
+  SUBCATEGORY_LABELS,
+  timesWorn,
+  type Category,
+  type ClosetPiece,
+  type JewelrySubcategory,
+} from "@/lib/types";
 
 const FILTERS: { label: string; category: Category | null }[] = [
   { label: "All", category: null },
@@ -16,6 +25,7 @@ const FILTERS: { label: string; category: Category | null }[] = [
 export default function ClosetPage() {
   const [pieces, setPieces] = useState<ClosetPiece[] | null>(null);
   const [filter, setFilter] = useState<Category | null>(null);
+  const [subFilter, setSubFilter] = useState<JewelrySubcategory | null>(null);
 
   useEffect(() => {
     setPieces(getCloset());
@@ -29,7 +39,12 @@ export default function ClosetPage() {
 
   if (pieces === null) return null; // first render, before localStorage is read
 
-  const shown = filter ? pieces.filter((p) => p.category === filter) : pieces;
+  // Jewelry saved before subcategories existed counts as "other".
+  const subOf = (p: ClosetPiece) => p.subcategory ?? "other";
+  const shown = pieces.filter(
+    (p) =>
+      (!filter || p.category === filter) && (filter !== "jewelry" || !subFilter || subOf(p) === subFilter),
+  );
 
   return (
     <>
@@ -43,13 +58,31 @@ export default function ClosetPage() {
           <button
             key={f.label}
             className={`chip${filter === f.category ? " active" : ""}`}
-            onClick={() => setFilter(f.category)}
+            onClick={() => {
+              setFilter(f.category);
+              setSubFilter(null);
+            }}
             aria-pressed={filter === f.category}
           >
             {f.label}
           </button>
         ))}
       </div>
+
+      {filter === "jewelry" && (
+        <div className="filters sub" role="group" aria-label="Filter jewelry by type">
+          {[null, ...JEWELRY_SUBCATEGORIES].map((s) => (
+            <button
+              key={s ?? "all"}
+              className={`chip${subFilter === s ? " active" : ""}`}
+              onClick={() => setSubFilter(s)}
+              aria-pressed={subFilter === s}
+            >
+              {s ? SUBCATEGORY_FILTER_LABELS[s] : "All jewelry"}
+            </button>
+          ))}
+        </div>
+      )}
 
       {pieces.length === 0 ? (
         <div className="stack">
@@ -69,10 +102,13 @@ export default function ClosetPage() {
               <div className="card-body">
                 <strong>{p.name}</strong>
                 <span className="small muted">
-                  {CATEGORY_LABELS[p.category] ?? p.category}
+                  {p.category === "jewelry"
+                    ? SUBCATEGORY_LABELS[subOf(p)].replace(/ \(.*\)$/, "")
+                    : (CATEGORY_LABELS[p.category] ?? p.category)}
                   {p.work && p.work !== "none" ? ` · ${p.work}` : ""}
                 </span>
                 {p.colors.length > 0 && <span className="small muted">{p.colors.join(", ")}</span>}
+                {timesWorn(p) > 1 && <span className="badge worn">Worn {timesWorn(p)} times</span>}
                 <button className="remove" onClick={() => remove(p)}>
                   Remove
                 </button>
