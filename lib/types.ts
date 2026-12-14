@@ -57,6 +57,20 @@ export interface Person {
   box: Box;
 }
 
+export type DesignerConfidence = "high" | "low" | "none";
+
+/** What the AI read (or guessed) about a piece's designer. */
+export interface DesignerReading {
+  /** Brand or designer name, as the AI read it. */
+  name: string;
+  /** Instagram handle without the @, if one was visible. */
+  handle: string;
+  /** "high": the name, handle or logo is visible. "low": a guess. "none": nothing to go on. */
+  confidence: DesignerConfidence;
+  /** Where it was read, e.g. "handle @monishajaising in the post header". */
+  evidence: string;
+}
+
 /** A piece as the API route returns it. */
 export interface FoundPiece {
   name: string;
@@ -69,6 +83,11 @@ export interface FoundPiece {
   /** Id of a closet piece the AI thinks this is, or null. */
   matchId: string | null;
   matchReason: string | null;
+  designer: DesignerReading;
+  /** Collection name, if shown. */
+  collection: string;
+  /** Price exactly as shown, with currency, if shown. */
+  price: string;
 }
 
 /** What the browser sends the API route about each closet piece. */
@@ -81,7 +100,9 @@ export interface ClosetSummary {
   work: string;
 }
 
-/** A piece saved in the closet. */
+export type PieceList = "closet" | "wishlist";
+
+/** A piece saved in the closet or the wishlist. */
 export interface ClosetPiece {
   id: string;
   name: string;
@@ -97,6 +118,16 @@ export interface ClosetPiece {
   savedAt: string;
   /** Every time it was seen in a photo, first one included. Missing on older pieces. */
   wornOn?: string[];
+  /** Missing on older pieces, which are all in the closet. */
+  list?: PieceList;
+  /** Id in the designers table, or null. */
+  designerId?: string | null;
+  collection?: string;
+  price?: string;
+}
+
+export function listOf(piece: ClosetPiece): PieceList {
+  return piece.list ?? "closet";
 }
 
 /** Accuracy numbers for one photo. Match fields are missing on older records. */

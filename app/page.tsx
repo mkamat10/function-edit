@@ -13,6 +13,8 @@ import {
   withMargin,
   type PreparedPhoto,
 } from "@/lib/image";
+import DesignerField, { initialDesignerValue, type DesignerValue } from "@/components/DesignerField";
+import { addAlias, addDesigner, findDesigner, getDesigners, learnHandle, type Designer } from "@/lib/designers";
 import { getCloset, newId, saveSession } from "@/lib/storage";
 import {
   CATEGORIES,
@@ -26,6 +28,7 @@ import {
   type JewelrySubcategory,
   type Person,
   type PhotoResult,
+  type PieceList,
 } from "@/lib/types";
 
 type Phase = "start" | "loading" | "error" | "pick" | "review" | "saved";
@@ -54,6 +57,9 @@ interface Row {
   /** Closet piece the user linked by hand ("This is already in my closet"). */
   handLinkId: string | null;
   pickerOpen: boolean;
+  designer: DesignerValue;
+  collection: string;
+  price: string;
 }
 
 /** How picking by description went, for the accuracy tracker. */
@@ -63,6 +69,7 @@ interface PickTracking {
 }
 
 interface SavedSummary {
+  list: PieceList;
   result: PhotoResult;
   newPieces: number;
   wornAgain: number;
@@ -95,7 +102,12 @@ function toSummary(p: ClosetPiece): ClosetSummary {
   };
 }
 
-function newRow(person: number | null, piece: FoundPiece | null, match: ClosetPiece | null = null): Row {
+function newRow(
+  person: number | null,
+  piece: FoundPiece | null,
+  designers: Designer[],
+  match: ClosetPiece | null = null,
+): Row {
   return {
     key: newId(),
     original: piece,
@@ -108,6 +120,9 @@ function newRow(person: number | null, piece: FoundPiece | null, match: ClosetPi
     decision: match ? "pending" : null,
     handLinkId: null,
     pickerOpen: false,
+    designer: initialDesignerValue(piece?.designer, designers),
+    collection: piece?.collection ?? "",
+    price: piece?.price ?? "",
   };
 }
 
@@ -175,6 +190,9 @@ export default function HomePage() {
   const [target, setTarget] = useState<Target>({ kind: "whole" });
   const [failedStep, setFailedStep] = useState<"detect" | "analyse">("detect");
   const [closet, setCloset] = useState<ClosetPiece[]>([]);
+  const [designers, setDesigners] = useState<Designer[]>([]);
+  const [pageText, setPageText] = useState(""); // text the AI read off the whole photo, for crops
+  const [askOwnership, setAskOwnership] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState("");
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -183,6 +201,7 @@ export default function HomePage() {
 
   useEffect(() => {
     setCloset(getCloset());
+    setDesigners(getDesigners());
   }, []);
 
   function pickPhoto() {
@@ -229,7 +248,7 @@ export default function HomePage() {
     setLoadingText("Looking for people…");
     setError("");
     try {
-      const data = await postJson<{ people: Person[] }>("/api/people", {
+      const data = await postJson<{ people: Person[]; pageText?: string }>("/api/people", {
         mode: "detect",
         image: prepared.base64,
         width: prepared.width,
@@ -237,6 +256,7 @@ export default function HomePage() {
       });
       const found = Array.isArray(data.people) ? data.people : [];
       setPeople(found);
+      setPageText(typeof data.pageText === "string" ? data.pageText : "");
       if (found.length >= 2) {
         setPhase("pick");
       } else {
@@ -311,8 +331,10 @@ export default function HomePage() {
     setCloset(currentCloset);
     const closetSent = currentCloset.slice(0, MAX_CLOSET_SENT).map(toSummary);
     const byId = new Map(currentCloset.map((p) => [p.id, p]));
+    const currentDesigners = getDesigners();
+    setDesigners(currentDesigners);
     const toRows = (pieces: FoundPiece[], person: number | null) =>
-      pieces.map((p) => newRow(person, p, p.matchId ? (byId.get(p.matchId) ?? null) : null));
+      pieces.map((p) => newRow(person, p, currentDesigners, p.matchId ? (byId.get(p.matchId) ?? null) : null));
 
     try {
       let found: Row[];
@@ -339,6 +361,8 @@ export default function HomePage() {
             closet: closetSent,
             person: {
               label: peopleList[index].label,
+              // Captions and handles may sit outside the crop.
+              pageText,
               description: describedFor.has(index) ? description.trim() : "",
             },
           });
@@ -389,7 +413,7 @@ export default function HomePage() {
 
   /** Adds a blank row at the end of that person's group (or the list). */
   function addMissedPiece(person: number | null) {
-    const row = newRow(person, null);
+    const row = newRow(person, null, designers);
     setRows((prev) => {
       let at = prev.length;
       if (person !== null) {
@@ -456,8 +480,27 @@ export default function HomePage() {
   // Checklist groups: one per analyzed person, or a single unlabeled group.
   const groups: (number | null)[] = target.kind === "people" ? target.indices : [null];
 
-  async function saveToCloset() {
+  /** Turns a row's designer field into a designer id, adding what the guest typed if it's new. */
+  function resolveDesigner(r: Row): string | null {
+    const { designerId, text } = r.designer;
+    let id = designerId;
+    if (!id && text.trim()) {
+      // The guest typed a name without picking one: use a match, or add it (their words, not a guess).
+      id = (findDesigner(getDesigners(), text) ?? addDesigner({ name: text, instagram: "", website: "", aliases: [] })).id;
+    }
+    // Learn the AI's spelling when it read a name clearly but it didn't match.
+    const reading = r.original?.designer;
+    if (id && reading?.confidence === "high") {
+      if (reading.handle) addAlias(id, reading.handle);
+      if (reading.name) addAlias(id, reading.name);
+      if (reading.handle) learnHandle(id, reading.handle);
+    }
+    return id;
+  }
+
+  async function saveToCloset(list: PieceList) {
     if (!photo || pendingMatches > 0) return;
+    setAskOwnership(false);
     setSaving(true);
     try {
       const now = new Date().toISOString();
@@ -476,9 +519,15 @@ export default function HomePage() {
           ),
           addedByHand: !r.original,
           savedAt: now,
-          wornOn: [now],
+          wornOn: list === "closet" ? [now] : [],
+          list,
+          designerId: resolveDesigner(r),
+          collection: r.collection.trim(),
+          price: r.price.trim(),
         })),
       );
+      // Pieces already in the closet are recorded as worn again only when you own what's in the photo.
+      const wornAgain = list === "closet" ? wornAgainIds : [];
       const keptAi = aiRows.filter((r) => r.ticked);
       const result: PhotoResult = {
         id: newId(),
@@ -496,9 +545,10 @@ export default function HomePage() {
         peopleAnalyzed: target.kind === "people" ? target.indices.length : 0,
         pickedRightFirstTry: pickTracking.descriptions > 0 ? pickTracking.firstPickKept : null,
       };
-      saveSession(pieces, wornAgainIds, now, result);
+      saveSession(pieces, wornAgain, now, result);
       setCloset(getCloset());
-      setSaved({ result, newPieces: pieces.length, wornAgain: wornAgainIds.length });
+      setDesigners(getDesigners());
+      setSaved({ list, result, newPieces: pieces.length, wornAgain: wornAgain.length });
       setPhase("saved");
       window.scrollTo({ top: 0 });
     } catch {
@@ -556,7 +606,7 @@ export default function HomePage() {
             <strong>
               {saved.newPieces} new {saved.newPieces === 1 ? "piece" : "pieces"}
             </strong>{" "}
-            added to your closet
+            added to your {saved.list === "wishlist" ? "wishlist" : "closet"}
             {saved.wornAgain > 0 && (
               <>
                 , and <strong>{saved.wornAgain}</strong> marked as worn again
@@ -584,8 +634,8 @@ export default function HomePage() {
           >
             Add another photo
           </button>
-          <Link className="btn secondary" href="/closet">
-            See my closet
+          <Link className="btn secondary" href={saved.list === "wishlist" ? "/wishlist" : "/closet"}>
+            {saved.list === "wishlist" ? "See my wishlist" : "See my closet"}
           </Link>
           <Link className="btn quiet" href="/results">
             See test results
@@ -763,6 +813,8 @@ export default function HomePage() {
                       number={numbers.get(r.key) ?? null}
                       focused={focusKey === r.key}
                       closet={closet}
+                      designers={designers}
+                      onDesignerAdded={() => setDesigners(getDesigners())}
                       linkedPiece={linkedId(r) ? (closetById.get(linkedId(r)!) ?? null) : null}
                       onTap={(e) => onRowTap(e, r)}
                       onShowOnPhoto={() => showOnPhoto(r.key)}
@@ -800,13 +852,36 @@ export default function HomePage() {
                 {wornAgainIds.length > 0 && <> · {wornAgainIds.length} worn again</>}
               </p>
             )}
-            <button className="btn" onClick={saveToCloset} disabled={saving || pendingMatches > 0}>
-              {saving
-                ? "Saving…"
-                : newRows.length === 0 && wornAgainIds.length === 0
-                  ? "Save result (no pieces)"
-                  : "Save to closet"}
-            </button>
+            {askOwnership ? (
+              <div className="own-question" role="group" aria-labelledby="own-q">
+                <p id="own-q" className="own-title">
+                  Do you own this?
+                </p>
+                <button className="btn" onClick={() => saveToCloset("closet")}>
+                  In my closet
+                </button>
+                <button className="btn secondary" onClick={() => saveToCloset("wishlist")}>
+                  Wishlist
+                </button>
+                {wornAgainIds.length > 0 && (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    With Wishlist, the {wornAgainIds.length} {wornAgainIds.length === 1 ? "piece" : "pieces"} you
+                    marked as already in your closet won&apos;t be recorded as worn again.
+                  </p>
+                )}
+                <button className="link-btn" style={{ alignSelf: "center" }} onClick={() => setAskOwnership(false)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                className="btn"
+                onClick={() => (newRows.length === 0 && wornAgainIds.length === 0 ? saveToCloset("closet") : setAskOwnership(true))}
+                disabled={saving || pendingMatches > 0}
+              >
+                {saving ? "Saving…" : newRows.length === 0 && wornAgainIds.length === 0 ? "Save result (no pieces)" : "Save"}
+              </button>
+            )}
             <button className="btn quiet" onClick={startOver} disabled={saving}>
               Discard this photo
             </button>
@@ -958,6 +1033,8 @@ function ChecklistRow({
   number,
   focused,
   closet,
+  designers,
+  onDesignerAdded,
   linkedPiece,
   onTap,
   onShowOnPhoto,
@@ -969,6 +1046,8 @@ function ChecklistRow({
   number: number | null;
   focused: boolean;
   closet: ClosetPiece[];
+  designers: Designer[];
+  onDesignerAdded: () => void;
   linkedPiece: ClosetPiece | null;
   onTap: (e: React.MouseEvent) => void;
   onShowOnPhoto: () => void;
@@ -1091,6 +1170,26 @@ function ChecklistRow({
                 </label>
               )}
             </div>
+            <DesignerField
+              id={`designer-${r.key}`}
+              value={r.designer}
+              reading={r.original?.designer}
+              designers={designers}
+              onChange={(designer) => onChange({ designer })}
+              onDesignerAdded={onDesignerAdded}
+            />
+            {(r.original?.collection || r.original?.price || r.collection || r.price) && (
+              <div className="fields two">
+                <label className="field">
+                  Collection
+                  <input type="text" value={r.collection} onChange={(e) => onChange({ collection: e.target.value })} />
+                </label>
+                <label className="field">
+                  Price
+                  <input type="text" value={r.price} onChange={(e) => onChange({ price: e.target.value })} />
+                </label>
+              </div>
+            )}
             {r.original && (
               <div className="details">
                 {r.original.colors.length > 0 && <>Colors: {r.original.colors.join(", ")} · </>}

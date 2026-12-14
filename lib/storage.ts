@@ -1,4 +1,4 @@
-import type { ClosetPiece, PhotoResult } from "./types";
+import { listOf, type ClosetPiece, type PhotoResult, type PieceList } from "./types";
 
 const CLOSET_KEY = "function-edit:closet";
 const RESULTS_KEY = "function-edit:results";
@@ -18,7 +18,11 @@ function write<T>(key: string, value: T[]): void {
   window.localStorage.setItem(key, JSON.stringify(value));
 }
 
-export const getCloset = () => read<ClosetPiece>(CLOSET_KEY);
+/** Every saved piece, closet and wishlist together. */
+export const getAllPieces = () => read<ClosetPiece>(CLOSET_KEY);
+/** Pieces you own. */
+export const getCloset = () => getAllPieces().filter((p) => listOf(p) === "closet");
+export const getWishlist = () => getAllPieces().filter((p) => listOf(p) === "wishlist");
 export const getResults = () => read<PhotoResult>(RESULTS_KEY);
 
 /**
@@ -32,7 +36,7 @@ export function saveSession(
   wornOn: string,
   result: PhotoResult,
 ): void {
-  const closet = getCloset();
+  const closet = getAllPieces();
   const results = getResults();
   const again = new Set(wornAgainIds);
   const updated = closet.map((p) =>
@@ -49,7 +53,15 @@ export function saveSession(
 }
 
 export function removeClosetPiece(id: string): void {
-  write(CLOSET_KEY, getCloset().filter((p) => p.id !== id));
+  write(CLOSET_KEY, getAllPieces().filter((p) => p.id !== id));
+}
+
+/** Moves a piece between the wishlist and the closet, e.g. once you've bought it. */
+export function movePiece(id: string, list: PieceList): void {
+  write(
+    CLOSET_KEY,
+    getAllPieces().map((p) => (p.id === id ? { ...p, list } : p)),
+  );
 }
 
 export function clearResults(): void {

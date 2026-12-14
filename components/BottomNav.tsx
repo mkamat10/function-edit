@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/", label: "Add" },
   { href: "/closet", label: "Closet" },
-  { href: "/results", label: "Test results" },
+  { href: "/wishlist", label: "Wishlist" },
+  { href: "/results", label: "Results" },
 ];
 
 export default function BottomNav() {

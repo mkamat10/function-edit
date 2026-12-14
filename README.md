@@ -12,8 +12,11 @@ A mobile-first test app for wedding guests. The question it answers: **can AI re
 4. **Check the pieces.** The photo shows a large numbered dot at the center of each piece; dots that would overlap are nudged apart. The checklist below is numbered to match. Tap a dot to highlight its row; tap a row (or its number) to outline its piece on the photo. Each row has a checkbox (ticked by default), editable name and category, and a jewelry type for jewelry. "Add a missed piece" adds a row for anything the AI missed.
    - **Already in your closet.** When the AI suggests a match, the row shows "Already in your closet: [name]" with the reason and two buttons. **Same piece** adds no duplicate and records that you wore it again; **It's different** adds it as new. You must answer every suggested match before saving.
    - **This is already in my closet.** On any new piece, this lets you pick the closet piece it is, for duplicates the AI missed.
-5. **Save to closet.** Ticked pieces are saved with a small thumbnail cropped from the photo. Everything is kept in the browser's `localStorage`. Nothing is stored on a server.
-6. **Closet.** A grid of saved pieces, with filters for All, Outfits, Jewelry, Bags and Shoes. Choosing Jewelry shows a second row: Necklaces, Earrings, Rings, Bracelets & bangles, Watches, Headpieces, Other. Pieces worn more than once show "Worn N times".
+   - **Designer, collection and price.** The AI also reads screenshots (Instagram posts, designer websites, order confirmations) for each piece's designer or brand (from the handle, caption, logo or page text), the collection name and the price, with a confidence for the designer: "high" if the name or handle is visible, "low" if guessed. For group photos, text outside a person's crop (like a caption) is read off the full photo first and passed along. Every piece has a **Designer** field with autocomplete.
+   - **It never invents a designer.** A high-confidence reading is filled in only when it matches the designers table, by name, Instagram handle or alias, ignoring padding like "official", "india", "hq", web addresses and trailing numbers (so "@monishajaising" and "manishmalhotra05" match). A clear reading that isn't in the table stays blank with **Add as new designer**. A low-confidence guess stays blank with "Is it?" and is used only if you say yes. When a clear reading matched a designer you picked, the app remembers that spelling (and the handle, if the designer had none) for next time.
+5. **Save.** The app asks **"Do you own this?"**: **In my closet** or **Wishlist**. Ticked pieces are saved with a small thumbnail cropped from the photo. Everything is kept in the browser's `localStorage`. Nothing is stored on a server.
+6. **Closet and Wishlist.** Grids of saved pieces, with filters for All, Outfits, Jewelry, Bags and Shoes, and a designer filter. Choosing Jewelry shows a second row: Necklaces, Earrings, Rings, Bracelets & bangles, Watches, Headpieces, Other. Closet pieces worn more than once show "Worn N times"; wishlist pieces have "I bought it: move to closet". Closet matching ("Already in your closet") only looks at pieces you own.
+7. **Designers.** A table of designers (name, Instagram handle, website, aliases), reached from the Closet or Wishlist. It starts with about 25 well-known Indian designers and labels, names only: add handles and websites as you go.
 
 If the AI call fails or returns bad JSON, the app shows a friendly message with **Try again**, which resends the same photo.
 
@@ -51,6 +54,9 @@ app/api/extract/route.ts   Server route: finds the pieces in a photo or crop
 lib/claude.ts              Shared server code that calls Claude (holds the API key)
 lib/image.ts               In-browser resize and thumbnail crop
 lib/dots.ts                Places the numbered dots and nudges overlapping ones apart
+lib/designers.ts           Designers table and matching
+components/DesignerField.tsx   Designer field: autocomplete, questions, add new
+components/PieceGrid.tsx   Closet and Wishlist grids with filters
 lib/storage.ts             localStorage helpers
 lib/types.ts               Shared types
 ```

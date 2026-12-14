@@ -33,8 +33,9 @@ const DETECT_SCHEMA = {
         additionalProperties: false,
       },
     },
+    page_text: { type: "string" },
   },
-  required: ["people"],
+  required: ["people", "page_text"],
   additionalProperties: false,
 } as const;
 
@@ -59,7 +60,9 @@ For each person give:
 - label: a short description of their outfit to tell them apart, without naming or judging anyone, e.g. "woman in pink lehenga", "man in ivory sherwani with red safa", "girl in yellow anarkali".
 - box: a bounding box around the whole visible person, head to toe, including every piece they wear or carry (headpieces, dupattas, bags, shoes), in pixel coordinates of this image, which is ${width} px wide and ${height} px tall. The origin (0, 0) is the top-left corner; x1,y1 is the top-left and x2,y2 the bottom-right.
 
-If there are no people, return an empty list.`;
+If there are no people, return an empty list.
+
+page_text: if the image is a screenshot (an Instagram post, a designer's website, an order confirmation) or otherwise shows text, copy out the text that could identify designers, brands, collections or prices: account handles, captions, tags, logos, product titles, order lines and prices. Keep it under 600 characters. Use "" if there is none.`;
 }
 
 function pickPrompt(people: Person[], description: string): string {
@@ -119,6 +122,7 @@ export async function POST(request: Request) {
     // mode "detect"
     const parsed = (await askAboutPhoto(body, detectPrompt(body.width, body.height), DETECT_SCHEMA, "medium")) as {
       people?: unknown;
+      page_text?: unknown;
     };
     if (!parsed || !Array.isArray(parsed.people)) {
       throw new FriendlyError("The AI's answer came back in an unexpected shape. Please try again.", 502);
@@ -132,7 +136,8 @@ export async function POST(request: Request) {
     }
     // Left to right, by the center of each box.
     people.sort((a, b) => a.box.x1 + a.box.x2 - (b.box.x1 + b.box.x2));
-    return NextResponse.json({ people });
+    const pageText = typeof parsed.page_text === "string" ? parsed.page_text.trim().slice(0, 800) : "";
+    return NextResponse.json({ people, pageText });
   } catch (error) {
     return errorResponse(error);
   }
