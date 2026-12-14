@@ -122,7 +122,7 @@ export default function ResultsPage() {
       {photos === 0 ? (
         <div className="stack">
           <p className="muted">No photos tested yet. Each photo you save adds a row here.</p>
-          <Link className="btn" href="/">
+          <Link className="btn" href="/test">
             Add from a photo
           </Link>
         </div>

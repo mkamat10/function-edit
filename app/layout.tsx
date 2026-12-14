@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, DM_Sans } from "next/font/google";
-import BottomNav from "@/components/BottomNav";
 import "./globals.css";
 
 const cormorant = Cormorant_Garamond({
   subsets: ["latin"],
   weight: ["500", "600", "700"],
+  style: ["normal", "italic"],
   variable: "--font-heading",
 });
 
@@ -15,8 +15,14 @@ const dmSans = DM_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Function Edit",
-  description: "Pull the pieces out of your wedding photos.",
+  title: "Function Edit · What to wear to every function",
+  description:
+    "Plan outfits, jewelry and shoes for every upcoming wedding, and keep track of what you wore to the last one. Join the waitlist.",
+  openGraph: {
+    title: "Function Edit",
+    description: "What to wear to every function. Join the waitlist.",
+    type: "website",
+  },
 };
 
 export const viewport: Viewport = {
@@ -28,10 +34,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${cormorant.variable} ${dmSans.variable}`}>
-      <body>
-        <main className="page">{children}</main>
-        <BottomNav />
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

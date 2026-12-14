@@ -4,10 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
-  { href: "/", label: "Add" },
-  { href: "/closet", label: "Closet" },
-  { href: "/wishlist", label: "Wishlist" },
-  { href: "/results", label: "Results" },
+  { href: "/test", label: "Add" },
+  { href: "/test/closet", label: "Closet" },
+  { href: "/test/wishlist", label: "Wishlist" },
+  { href: "/test/results", label: "Results" },
 ];
 
 export default function BottomNav() {

@@ -118,7 +118,7 @@ export default function DesignersPage() {
     <>
       <div className="title-row">
         <h1>Designers</h1>
-        <Link className="link-btn" href="/closet">
+        <Link className="link-btn" href="/test/closet">
           Back to closet
         </Link>
       </div>

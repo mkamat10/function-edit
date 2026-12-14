@@ -90,7 +90,7 @@ export default function PieceGrid({ list }: { list: PieceList }) {
     <>
       <div className="title-row">
         <h1>{title}</h1>
-        <Link className="link-btn" href="/designers">
+        <Link className="link-btn" href="/test/designers">
           Designers
         </Link>
       </div>
@@ -151,7 +151,7 @@ export default function PieceGrid({ list }: { list: PieceList }) {
               ? "Nothing here yet. When you save pieces from a photo, choose “Wishlist” to add them here."
               : "Nothing here yet. Add a photo to start your closet."}
           </p>
-          <Link className="btn" href="/">
+          <Link className="btn" href="/test">
             Add from a photo
           </Link>
         </div>

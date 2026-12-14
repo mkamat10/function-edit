@@ -1,6 +1,9 @@
 # Function Edit
 
-A mobile-first test app for wedding guests. The question it answers: **can AI reliably pull clothing pieces out of real Indian wedding photos?**
+Two parts, one Next.js app:
+
+- **`/`: the public waitlist page.** Sign-ups (email, city, weddings this season) are saved to a Supabase table that the public can add to but never read.
+- **`/test`: the private photo test,** behind a password. It answers one question: **can AI reliably pull clothing pieces out of real Indian wedding photos?** Everything below "How it works" describes this part.
 
 ## How it works
 
@@ -46,9 +49,17 @@ Results and closet live in one browser on one device. Clearing Safari's website 
 ## Project layout
 
 ```
-app/page.tsx               Add photo → review checklist → save
-app/closet/page.tsx        Closet grid and filters
-app/results/page.tsx       Test results
+app/page.tsx               Public waitlist page (home)
+app/api/waitlist/route.ts  Saves a sign-up to Supabase (insert only)
+components/WaitlistForm.tsx    The sign-up form and thank-you message
+supabase/waitlist.sql      SQL for the waitlist table and its security policy
+proxy.ts                   Password gate for /test, /api/extract and /api/people
+lib/testAuth.ts            Signed cookie for the password gate
+app/test/login/            Password page
+app/api/test-login/route.ts    Checks the password and sets the cookie
+app/test/(app)/page.tsx    Add photo → review checklist → save
+app/test/(app)/closet/     Closet grid and filters (also wishlist/, designers/)
+app/test/(app)/results/    Test results
 app/api/people/route.ts    Server route: finds people, and picks one from a description
 app/api/extract/route.ts   Server route: finds the pieces in a photo or crop
 lib/claude.ts              Shared server code that calls Claude (holds the API key)
@@ -67,22 +78,29 @@ Requires Node.js 20 or later.
 
 ```bash
 npm install
-cp .env.example .env.local   # then put your key in ANTHROPIC_API_KEY
+cp .env.example .env.local   # then fill in the four values
 npm run dev
 ```
 
-Open http://localhost:3000. To try it on your phone, open your computer's local IP address on port 3000 while both are on the same Wi-Fi.
+Open http://localhost:3000 for the waitlist and http://localhost:3000/test for the photo test. To try it on your phone, open your computer's local IP address on port 3000 while both are on the same Wi-Fi.
+
+## Set up Supabase (waitlist)
+
+1. Create a project at https://supabase.com.
+2. Open **SQL Editor → New query**, paste everything in `supabase/waitlist.sql` and click **Run**.
+3. Open **Project Settings → API** and copy the **Project URL** (`SUPABASE_URL`) and the **anon public** key (`SUPABASE_ANON_KEY`).
+4. Read sign-ups in **Table Editor → waitlist** (you are signed in as the owner, so row-level security doesn't hide them from you). Never use the `service_role` key in this app.
 
 ## Deploy on Vercel
 
 1. Get an Anthropic API key from https://platform.claude.com (Settings → API keys).
 2. In Vercel, choose **Add New → Project** and import this GitHub repository. Vercel detects Next.js; keep the default settings.
-3. Before deploying, open **Environment Variables** and add `ANTHROPIC_API_KEY` with your key (all environments).
-4. Click **Deploy**, then open the URL on your iPhone. Tip: Share → Add to Home Screen makes it feel like an app.
+3. Before deploying, open **Environment Variables** and add, for all environments: `ANTHROPIC_API_KEY`, `TEST_PASSWORD`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
+4. Click **Deploy**, then open the URL on your iPhone. The photo test is at `/test`. Tip: Share → Add to Home Screen makes it feel like an app.
 
-If you add or change the key after deploying, redeploy (Deployments → ⋯ → Redeploy) so it takes effect.
+If you add or change a variable after deploying, redeploy (Deployments → ⋯ → Redeploy) so it takes effect.
 
-**Keeping the key safe:** the key is read only in the server route via `process.env.ANTHROPIC_API_KEY`. It is never prefixed with `NEXT_PUBLIC_`, so Next.js never sends it to the browser. Note that the deployed URL has no login, so anyone who has it can spend your API credit; set a monthly spend limit in the Anthropic Console.
+**Keeping the key safe:** the key is read only in the server route via `process.env.ANTHROPIC_API_KEY`. It is never prefixed with `NEXT_PUBLIC_`, so Next.js never sends it to the browser. `/test` and the two photo API routes need `TEST_PASSWORD`; without it set they stay locked. The password is checked on the server and remembered for 30 days in an httpOnly cookie; change `TEST_PASSWORD` to sign everyone out. It's a simple shared password, so still set a monthly spend limit in the Anthropic Console. The Supabase keys are also read only on the server.
 
 **Timeouts:** a photo usually takes 10 to 40 seconds. The route allows up to 120 seconds (`maxDuration`), which fits Vercel's default limits.
 

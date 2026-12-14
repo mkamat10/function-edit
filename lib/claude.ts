@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
+import { isTestAuthorized } from "./testAuth";
 
 // Server-only helpers shared by the API routes. ANTHROPIC_API_KEY is read here,
 // on the server, and is never sent to the browser.
@@ -26,6 +27,10 @@ export interface PhotoInput {
 
 /** Reads the JSON body and checks the photo fields. */
 export async function readPhotoRequest(request: Request): Promise<PhotoInput & Record<string, unknown>> {
+  // The proxy checks this too; checking here as well means a proxy mistake can't open the AI to the public.
+  if (!(await isTestAuthorized(request))) {
+    throw new FriendlyError("You've been signed out of the photo test. Reload the page and enter the password.", 401);
+  }
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new FriendlyError("The app isn't set up yet: the server has no Anthropic API key.", 500);
   }
